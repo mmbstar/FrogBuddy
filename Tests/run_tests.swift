@@ -126,7 +126,6 @@ let fm = FileManager.default
 let requiredFiles = [
     "Resources/Info.plist",
     "Resources/AppIcon.icns",
-    "Resources/frog.png",
     "Resources/frog_parts/torso.obj",
     "Resources/frog_parts/torso_albedo.png",
     "Resources/frog_parts/eye_l.obj",
