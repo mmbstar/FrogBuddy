@@ -4,7 +4,7 @@ A native macOS 2.5D/3D floating desk-pet frog built with **Swift**, **AppKit**, 
 
 ## Features
 
-- **2.5D Articulated 3D Frog + 2D Classic Fallback**:
+- **Pure 3D Articulated Frog (SceneKit Metal)**:
   - Seamless sculpted clay frog with implanted hind legs (zero mesh clipping), compact articulated front paws, depth-free thin white silhouette outline, and a view-space locked top-right catchlight shader that stays crisp at every 360° angle.
   - 4 matching pastel-clay 3D wardrobe accessories (**Pastel Ribbon**, **Twin Sprout**, **Lily-Pad Hat**, **Pastel Mini Crown**).
 - **Real 3D Silver-White Spatial Door (`Traveling Frog`)**:
@@ -65,7 +65,6 @@ FrogBuddy/
 ├── Resources/
 │   ├── Info.plist        # App bundle metadata & Accessibility usage description
 │   ├── AppIcon.icns      # Custom Orbital Horizon app icon
-│   ├── frog.png          # 2D Classic fallback sprite
 │   └── frog_parts/       # Articulated 3D OBJ/MTL meshes & pastel clay textures
 ├── Scripts/
 │   ├── build.sh          # Strict (-warnings-as-errors) compiler & codesign script
