@@ -10,7 +10,6 @@ import SwiftUI
 final class FrogSettingsModel: ObservableObject {
     @Published var frogSize: Double = 62.0
     @Published var detectRadius: Double = 150.0
-    @Published var use3DMode: Bool = true
     @Published var selectedAccessory: FrogAccessory = .ribbon
     @Published var walkingEnabled: Bool = true
     @Published var onlyOverAntigravity: Bool = true
@@ -54,7 +53,6 @@ final class StudioPreviewSCNView: SCNView {
 
 struct StudioFrogPreviewView: NSViewRepresentable {
     var selectedAccessory: FrogAccessory
-    var use3DMode: Bool
     var pulseNonce: Int
     var previewTrick: FrogTrick?
 
@@ -537,29 +535,13 @@ struct FrogStudioView: View {
                         .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
                 )
 
-            if model.use3DMode {
-                StudioFrogPreviewView(
-                    selectedAccessory: model.selectedAccessory,
-                    use3DMode: model.use3DMode,
-                    pulseNonce: model.previewPulseNonce,
-                    previewTrick: model.previewTrick
-                )
-                .frame(height: 146)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            } else {
-                VStack(spacing: 6) {
-                    if let url = Bundle.main.url(forResource: "frog", withExtension: "png"),
-                       let img = NSImage(contentsOf: url) {
-                        Image(nsImage: img)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: 92)
-                    }
-                    Text("2D Classic Sprite")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            StudioFrogPreviewView(
+                selectedAccessory: model.selectedAccessory,
+                pulseNonce: model.previewPulseNonce,
+                previewTrick: model.previewTrick
+            )
+            .frame(height: 146)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             VStack {
                 Spacer()
@@ -572,14 +554,12 @@ struct FrogStudioView: View {
                         .padding(.vertical, 3)
                         .background(.ultraThinMaterial, in: Capsule())
                     Spacer()
-                    if model.use3DMode {
-                        Label("Drag to Spin", systemImage: "rotate.3d")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
+                    Label("Drag to Spin", systemImage: "rotate.3d")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.ultraThinMaterial, in: Capsule())
                 }
                 .padding(8)
             }
@@ -595,14 +575,7 @@ struct FrogStudioView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
             }
 
-            Section("Rendering Style") {
-                Picker("Model Style", selection: $model.use3DMode) {
-                    Text("2.5D 3D Frog").tag(true)
-                    Text("2D Classic").tag(false)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: model.use3DMode) { model.onApplySettings?() }
-
+            Section("Size") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("Frog Size")
@@ -625,8 +598,6 @@ struct FrogStudioView: View {
                     accessoryButton(.none,    symbol: "circle.slash",      label: "None",     tint: .secondary)
                 }
                 .padding(.vertical, 2)
-                .disabled(!model.use3DMode)
-                .opacity(model.use3DMode ? 1.0 : 0.45)
             }
         }
         .formStyle(.grouped)

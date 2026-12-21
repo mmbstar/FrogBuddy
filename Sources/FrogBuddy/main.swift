@@ -72,18 +72,11 @@ final class PassthroughSCNView: SCNView {
     }
 }
 
-// MARK: - GPU-Accelerated Frog View (2.5D SceneKit Live 3D + Instant 2D Fallback)
+// MARK: - GPU-Accelerated 3D Frog View (SceneKit Metal)
 
 final class FrogView: NSView {
-    var use3DMode: Bool = true {
-        didSet {
-            scnView?.isHidden = !use3DMode
-            frogLayer.isHidden = use3DMode
-            updateVisuals()
-        }
-    }
-    var frogWidth: CGFloat = 62 { didSet { layoutLayers() } }
-    var frogHeight: CGFloat = 50 { didSet { layoutLayers() } }
+    var frogWidth: CGFloat = 62 { didSet { updateVisuals() } }
+    var frogHeight: CGFloat = 50 { didSet { updateVisuals() } }
     var facingRight: Bool = false
     var yawRadians: CGFloat = -0.68      // Smooth 3D turn angle (-0.68 left .. 0 front .. +0.68 right)
     var lookPitchRadians: CGFloat = 0.0  // Subtle 3D head tilt toward cursor
@@ -129,15 +122,10 @@ final class FrogView: NSView {
     private var mouseDownScreenPos = NSPoint.zero
     private var didMoveBeyondTap = false
 
-    // 2D GPU layers (kept intact for instant fallback!)
+    // Contact shadow layer
     private let shadowLayer = CAShapeLayer()
     private var lastShadowScale: CGFloat = -1
     private var lastShadowDragging: Bool = false
-    private let frogLayer = CALayer()
-    private let frontWinkLayer = CALayer()
-    private let frontWinkMask = CALayer()
-    private let farWinkLayer = CALayer()
-    private let farWinkMask = CALayer()
 
     // Live 2.5D 3D SceneKit articulated rig nodes & pre-baked zero-clip eye wink textures
     private var scnView: PassthroughSCNView?
@@ -165,17 +153,6 @@ final class FrogView: NSView {
     private var lastLeftEyeIdx: Int = -1
     private var lastRightEyeIdx: Int = -1
 
-    // Normalized eye positions for 2D fallback (measured from 324x263 frog.png)
-    private let frontEyeU: CGFloat = 0.5015
-    private let frontEyeV: CGFloat = 0.6483
-    private let frontEyeRU: CGFloat = 0.092
-    private let frontEyeRV: CGFloat = 0.128
-
-    private let farEyeU: CGFloat = 0.0503
-    private let farEyeV: CGFloat = 0.7901
-    private let farEyeRU: CGFloat = 0.036
-    private let farEyeRV: CGFloat = 0.104
-
     override var isFlipped: Bool { false }
 
     override init(frame frameRect: NSRect) {
@@ -188,12 +165,6 @@ final class FrogView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) not supported")
-    }
-
-    func setFrogImage(_ img: NSImage) {
-        if let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            frogLayer.contents = cg
-        }
     }
 
     private func loadArticulatedPart(named name: String, texName: String?, isEye: Bool = false) -> (SCNNode, SCNMaterial?)? {
@@ -398,7 +369,6 @@ final class FrogView: NSView {
                 }
             }
         } else {
-            use3DMode = false
             return
         }
 
@@ -424,11 +394,9 @@ final class FrogView: NSView {
 
         sv.scene = scene
         sv.pointOfView = cam
-        sv.isHidden = !use3DMode
-        frogLayer.isHidden = use3DMode
         addSubview(sv)
         scnView = sv
-        layoutLayers()
+        updateVisuals()
     }
 
     /// Pre-bakes a crisp 256x256 curved-UV eye texture (0 = dewy dark olive eye with ONE sharp focused white dot in upper-left, 1 = closed lid with ⌒ wink)
@@ -501,112 +469,8 @@ final class FrogView: NSView {
 
     private func setupLayers() {
         guard let root = layer else { return }
-
         shadowLayer.fillColor = NSColor(calibratedWhite: 0.0, alpha: 1.0).cgColor
         root.addSublayer(shadowLayer)
-
-        frogLayer.contentsGravity = .resize
-        frogLayer.contentsScale = 2.0
-        frogLayer.anchorPoint = CGPoint(x: 0.5, y: 0.0)
-        root.addSublayer(frogLayer)
-
-        // Pre-bake feathered sage-green eyelid textures ONCE on startup (0 CPU cost per frame!)
-        frontWinkLayer.contents = makeFeatheredEyelidImage(size: 128, withSmileArc: true)
-        frontWinkLayer.contentsGravity = .resize
-        frontWinkMask.backgroundColor = NSColor.white.cgColor
-        frontWinkLayer.mask = frontWinkMask
-        frontWinkLayer.isHidden = true
-        frogLayer.addSublayer(frontWinkLayer)
-
-        farWinkLayer.contents = makeFeatheredEyelidImage(size: 64, withSmileArc: false)
-        farWinkLayer.contentsGravity = .resize
-        farWinkMask.backgroundColor = NSColor.white.cgColor
-        farWinkLayer.mask = farWinkMask
-        farWinkLayer.isHidden = true
-        frogLayer.addSublayer(farWinkLayer)
-
-        layoutLayers()
-    }
-
-    private func makeFeatheredEyelidImage(size: Int, withSmileArc: Bool) -> CGImage? {
-        let cs = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: size,
-            height: size,
-            bitsPerComponent: 8,
-            bytesPerRow: size * 4,
-            space: cs,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-
-        let s = CGFloat(size)
-        let cx = s * 0.5
-        let cy = s * 0.5
-        let colors = [
-            NSColor(calibratedRed: 0.66, green: 0.76, blue: 0.37, alpha: 1.0).cgColor,
-            NSColor(calibratedRed: 0.61, green: 0.72, blue: 0.34, alpha: 0.98).cgColor,
-            NSColor(calibratedRed: 0.60, green: 0.71, blue: 0.33, alpha: 0.0).cgColor
-        ] as CFArray
-        let locs: [CGFloat] = [0.0, 0.72, 1.0]
-
-        if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: locs) {
-            ctx.drawRadialGradient(
-                grad,
-                startCenter: CGPoint(x: cx - s * 0.05, y: cy + s * 0.07),
-                startRadius: 0,
-                endCenter: CGPoint(x: cx, y: cy),
-                endRadius: s * 0.5,
-                options: []
-            )
-        }
-
-        if withSmileArc {
-            let rx = s * 0.36
-            let ry = s * 0.36
-            let creaseY = cy - ry * 0.06
-            let arc = CGMutablePath()
-            arc.move(to: CGPoint(x: cx - rx * 0.62, y: creaseY - ry * 0.12))
-            arc.addQuadCurve(
-                to: CGPoint(x: cx + rx * 0.62, y: creaseY - ry * 0.08),
-                control: CGPoint(x: cx, y: creaseY + ry * 0.36)
-            )
-            ctx.addPath(arc)
-            ctx.setStrokeColor(NSColor(calibratedRed: 0.24, green: 0.31, blue: 0.11, alpha: 0.90).cgColor)
-            ctx.setLineWidth(max(2.0, s * 0.065))
-            ctx.setLineCap(.round)
-            ctx.strokePath()
-        }
-
-        return ctx.makeImage()
-    }
-
-    private func layoutLayers() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-
-        frogLayer.bounds = CGRect(x: 0, y: 0, width: frogWidth, height: frogHeight)
-
-        let feW = frontEyeRU * frogWidth * 2.64
-        let feH = frontEyeRV * frogHeight * 2.56
-        frontWinkLayer.frame = CGRect(
-            x: frontEyeU * frogWidth - feW * 0.5,
-            y: frontEyeV * frogHeight - feH * 0.5,
-            width: feW,
-            height: feH
-        )
-
-        let leW = farEyeRU * frogWidth * 2.64
-        let leH = farEyeRV * frogHeight * 2.56
-        farWinkLayer.frame = CGRect(
-            x: farEyeU * frogWidth - leW * 0.5,
-            y: farEyeV * frogHeight - leH * 0.5,
-            width: leW,
-            height: leH
-        )
-
-        CATransaction.commit()
-        updateVisuals()
     }
 
     func updateVisuals() {
@@ -644,72 +508,66 @@ final class FrogView: NSView {
             }
         }
 
-        // Always keep SceneKit view visible when either 3D frog OR the 3D Silver-White Door is active
-        // (so 2D Classic Frog also gets the full 3D Silver-White Door during Spatial Portal travel!)
+        // Update pure 3D SceneKit frog rig & embedded 3D Silver-White Spatial Door
         let ps = max(0.001, portalScale)
         if let sv = scnView, let root = frog3DRoot, let pivot = frog3DPivot {
-            sv.isHidden = !(use3DMode || localDoorVisible)
-            root.isHidden = !use3DMode
+            let baseScale = (frogWidth / 62.0) * 0.90 * ps
+            // Map hopOffsetY + subpixelY (pts) into 3D world units (~53.67 pt per world unit) for true Retina sub-pixel smoothness!
+            let hopWorld = (hopOffsetY + subpixelY + (isDragging ? 5.0 : 0.0)) / 53.67
+            root.position = SCNVector3(
+                portalFrogOffset.x,
+                -0.26 + hopWorld + portalFrogOffset.y,
+                portalFrogOffset.z
+            )
+            root.scale = SCNVector3(baseScale * scaleX, baseScale * scaleY, baseScale * scaleX)
+            pivot.eulerAngles = SCNVector3(lookPitchRadians, yawRadians, tiltRadians)
+            root.opacity = portalAlpha
 
-            if use3DMode {
-                let baseScale = (frogWidth / 62.0) * 0.90 * ps
-                // Map 2D hopOffsetY + subpixelY (pts) into 3D world units (~53.67 pt per world unit) for true Retina sub-pixel smoothness!
-                let hopWorld = (hopOffsetY + subpixelY + (isDragging ? 5.0 : 0.0)) / 53.67
-                root.position = SCNVector3(
-                    portalFrogOffset.x,
-                    -0.26 + hopWorld + portalFrogOffset.y,
-                    portalFrogOffset.z
-                )
-                root.scale = SCNVector3(baseScale * scaleX, baseScale * scaleY, baseScale * scaleX)
-                pivot.eulerAngles = SCNVector3(lookPitchRadians, yawRadians, tiltRadians)
-                root.opacity = portalAlpha
-
-                // Enable depth-buffer reading on FrogWhiteOutlineMat ONLY while stepping through the 3D doorway
-                // so the 3D doorway depth-mask (order -25) cleanly occludes the frog's outline as she walks inside!
-                for om in outlineMaterials {
-                    if om.readsFromDepthBuffer != localDoorVisible {
-                        om.readsFromDepthBuffer = localDoorVisible
-                    }
+            // Enable depth-buffer reading on FrogWhiteOutlineMat ONLY while stepping through the 3D doorway
+            // so the 3D doorway depth-mask (order -25) cleanly occludes the frog's outline as she walks inside!
+            for om in outlineMaterials {
+                if om.readsFromDepthBuffer != localDoorVisible {
+                    om.readsFromDepthBuffer = localDoorVisible
                 }
-
-                // Apply live articulated 3D front-paw poses (implanted hind legs stay seamlessly fused!)
-                if let al = armLeftNode {
-                    al.position = SCNVector3(armLeftOrigin.x + armLPose.offsetX, armLeftOrigin.y + armLPose.offsetY, armLeftOrigin.z + armLPose.offsetZ)
-                    al.eulerAngles = SCNVector3(armLPose.rotX, armLPose.rotY, armLPose.rotZ)
-                }
-                if let ar = armRightNode {
-                    ar.position = SCNVector3(armRightOrigin.x + armRPose.offsetX, armRightOrigin.y + armRPose.offsetY, armRightOrigin.z + armRPose.offsetZ)
-                    ar.eulerAngles = SCNVector3(armRPose.rotX, armRPose.rotY, armRPose.rotZ)
-                }
-
-                // Apply secondary spring bounce & flutter to active accessory (Ribbon / Sprout / Lily-Pad Hat / Crown!)
-                if let accNode = accessoryNodes[selectedAccessory], let basePos = accOrigins[selectedAccessory] {
-                    accNode.position = SCNVector3(basePos.x, basePos.y + accessoryBounceY, basePos.z)
-                    accNode.eulerAngles = SCNVector3(accessoryPitch, 0, accessoryRoll)
-                }
-
-                // Smooth zero-clipping 3D texture wink (near eye winks with ⌒ smile; both close on double-blink!)
-                let isBlink = farEyeBlink > 0.02
-                let leftEyeClose: CGFloat
-                let rightEyeClose: CGFloat
-                if isBlink {
-                    leftEyeClose = winkAmount
-                    rightEyeClose = farEyeBlink
-                } else if yawRadians <= 0 {
-                    leftEyeClose = winkAmount
-                    rightEyeClose = 0
-                } else {
-                    leftEyeClose = 0
-                    rightEyeClose = winkAmount
-                }
-
-                // Keep eyeballs steady & pure (view-space shader locks highlight strictly to TOP-RIGHT!)
-                eyeLeftNode?.eulerAngles = SCNVector3Zero
-                eyeRightNode?.eulerAngles = SCNVector3Zero
-
-                apply3DEyeFrame(mat: eyeLeftMat, closure: leftEyeClose, isFullBlink: isBlink, lastIdx: &lastLeftEyeIdx)
-                apply3DEyeFrame(mat: eyeRightMat, closure: rightEyeClose, isFullBlink: isBlink, lastIdx: &lastRightEyeIdx)
             }
+
+            // Apply live articulated 3D front-paw poses (implanted hind legs stay seamlessly fused!)
+            if let al = armLeftNode {
+                al.position = SCNVector3(armLeftOrigin.x + armLPose.offsetX, armLeftOrigin.y + armLPose.offsetY, armLeftOrigin.z + armLPose.offsetZ)
+                al.eulerAngles = SCNVector3(armLPose.rotX, armLPose.rotY, armLPose.rotZ)
+            }
+            if let ar = armRightNode {
+                ar.position = SCNVector3(armRightOrigin.x + armRPose.offsetX, armRightOrigin.y + armRPose.offsetY, armRightOrigin.z + armRPose.offsetZ)
+                ar.eulerAngles = SCNVector3(armRPose.rotX, armRPose.rotY, armRPose.rotZ)
+            }
+
+            // Apply secondary spring bounce & flutter to active accessory (Ribbon / Sprout / Lily-Pad Hat / Crown!)
+            if let accNode = accessoryNodes[selectedAccessory], let basePos = accOrigins[selectedAccessory] {
+                accNode.position = SCNVector3(basePos.x, basePos.y + accessoryBounceY, basePos.z)
+                accNode.eulerAngles = SCNVector3(accessoryPitch, 0, accessoryRoll)
+            }
+
+            // Smooth zero-clipping 3D texture wink (near eye winks with ⌒ smile; both close on double-blink!)
+            let isBlink = farEyeBlink > 0.02
+            let leftEyeClose: CGFloat
+            let rightEyeClose: CGFloat
+            if isBlink {
+                leftEyeClose = winkAmount
+                rightEyeClose = farEyeBlink
+            } else if yawRadians <= 0 {
+                leftEyeClose = winkAmount
+                rightEyeClose = 0
+            } else {
+                leftEyeClose = 0
+                rightEyeClose = winkAmount
+            }
+
+            // Keep eyeballs steady & pure (view-space shader locks highlight strictly to TOP-RIGHT!)
+            eyeLeftNode?.eulerAngles = SCNVector3Zero
+            eyeRightNode?.eulerAngles = SCNVector3Zero
+
+            apply3DEyeFrame(mat: eyeLeftMat, closure: leftEyeClose, isFullBlink: isBlink, lastIdx: &lastLeftEyeIdx)
+            apply3DEyeFrame(mat: eyeRightMat, closure: rightEyeClose, isFullBlink: isBlink, lastIdx: &lastRightEyeIdx)
 
             if let doorRig = localDoorRig {
                 let dScale = frogWidth / 62.0
@@ -725,42 +583,7 @@ final class FrogView: NSView {
                 )
             }
             sv.alphaValue = 1.0
-            if !sv.isHidden {
-                sv.setNeedsDisplay(sv.bounds)
-            }
-        }
-
-        if !use3DMode {
-            // GPU transform for 2D classic frog layer (also supports smooth walk-in/out through the 3D Silver-White Door!)
-            let liftY = groundY + hopOffsetY + subpixelY + (isDragging ? 5.0 : 0.0)
-            let shiftX = portalFrogOffset.x * 53.67
-            let depthScale = max(0.35, 1.0 + portalFrogOffset.z * 0.24)
-            frogLayer.position = CGPoint(x: cx + shiftX, y: liftY)
-            let flip: CGFloat = facingRight ? -1.0 : 1.0
-            var t = CATransform3DIdentity
-            t = CATransform3DRotate(t, tiltRadians, 0, 0, 1)
-            t = CATransform3DScale(t, flip * scaleX * ps * depthScale, scaleY * ps * depthScale, 1.0)
-            frogLayer.transform = t
-            frogLayer.opacity = Float(portalAlpha)
-
-            // GPU mask sweep for 2D wink / blink
-            if winkAmount > 0.02 {
-                frontWinkLayer.isHidden = false
-                let h = frontWinkLayer.bounds.height
-                let sweep = h * min(1.0, winkAmount * 1.05)
-                frontWinkMask.frame = CGRect(x: 0, y: h - sweep, width: frontWinkLayer.bounds.width, height: sweep)
-            } else {
-                frontWinkLayer.isHidden = true
-            }
-
-            if farEyeBlink > 0.02 {
-                farWinkLayer.isHidden = false
-                let h = farWinkLayer.bounds.height
-                let sweep = h * min(1.0, farEyeBlink * 1.05)
-                farWinkMask.frame = CGRect(x: 0, y: h - sweep, width: farWinkLayer.bounds.width, height: sweep)
-            } else {
-                farWinkLayer.isHidden = true
-            }
+            sv.setNeedsDisplay(sv.bounds)
         }
 
         CATransaction.commit()
@@ -1320,7 +1143,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let kOnlyAntigravity = "FrogBuddy.onlyAntigravity"
     private let kPaused = "FrogBuddy.paused"
     private let kDetectRadius = "FrogBuddy.detectRadius"
-    private let kUse3DMode = "FrogBuddy.use3DMode"
     private let kAccessory = "FrogBuddy.accessory"
     private let kAutoRoam = "FrogBuddy.autoRoam"
     private let kAutoTricks = "FrogBuddy.autoTricks"
@@ -1333,7 +1155,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var onlyOverAntigravity: Bool = true
     private var isPaused: Bool = false
     private var detectRadius: CGFloat = 150.0  // Cozy default wake radius around the frog
-    private var use3DMode: Bool = true         // 2.5D 3D Frog active by default, 2D Classic kept 1 click away!
     private var selectedAccessory: FrogAccessory = .ribbon
     private var autoRoamEnabled: Bool = true
     private var autoTricksEnabled: Bool = true
@@ -1511,7 +1332,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncModelFromState() {
         settingsModel.frogSize = Double(frogSize)
         settingsModel.detectRadius = Double(detectRadius)
-        settingsModel.use3DMode = use3DMode
         settingsModel.selectedAccessory = selectedAccessory
         settingsModel.walkingEnabled = !isPaused
         settingsModel.onlyOverAntigravity = onlyOverAntigravity
@@ -1527,7 +1347,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let accChanged = (newAcc != selectedAccessory)
         frogSize = CGFloat(settingsModel.frogSize)
         detectRadius = CGFloat(settingsModel.detectRadius)
-        use3DMode = settingsModel.use3DMode
         selectedAccessory = newAcc
         isPaused = !settingsModel.walkingEnabled
         onlyOverAntigravity = settingsModel.onlyOverAntigravity
@@ -1542,7 +1361,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if frogView != nil {
             frogView.frogWidth = frogSize
             frogView.frogHeight = frogSize * spriteAspect
-            frogView.use3DMode = use3DMode
             frogView.selectedAccessory = selectedAccessory
             if accChanged { accBounceVel = 0.55 }
             frogView.updateVisuals()
@@ -1569,9 +1387,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if defaults.object(forKey: kDetectRadius) != nil {
             detectRadius = max(80.0, min(280.0, CGFloat(defaults.double(forKey: kDetectRadius))))
         }
-        if defaults.object(forKey: kUse3DMode) != nil {
-            use3DMode = defaults.bool(forKey: kUse3DMode)
-        }
         if let accRaw = defaults.string(forKey: kAccessory), let acc = FrogAccessory(rawValue: accRaw) {
             selectedAccessory = acc
         }
@@ -1591,7 +1406,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(onlyOverAntigravity, forKey: kOnlyAntigravity)
         defaults.set(isPaused, forKey: kPaused)
         defaults.set(Double(detectRadius), forKey: kDetectRadius)
-        defaults.set(use3DMode, forKey: kUse3DMode)
         defaults.set(selectedAccessory.rawValue, forKey: kAccessory)
         defaults.set(autoRoamEnabled, forKey: kAutoRoam)
         defaults.set(autoTricksEnabled, forKey: kAutoTricks)
@@ -1724,19 +1538,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sizeRoot = NSMenuItem(title: "Frog Size", action: nil, keyEquivalent: "")
         sizeRoot.submenu = sizeMenu
         m.addItem(sizeRoot)
-
-        let styleMenu = NSMenu()
-        let item3D = NSMenuItem(title: "2.5D 3D Frog", action: #selector(setStyle3D), keyEquivalent: "")
-        item3D.target = self
-        item3D.state = use3DMode ? .on : .off
-        styleMenu.addItem(item3D)
-        let item2D = NSMenuItem(title: "2D Classic Frog", action: #selector(setStyle2D), keyEquivalent: "")
-        item2D.target = self
-        item2D.state = !use3DMode ? .on : .off
-        styleMenu.addItem(item2D)
-        let styleRoot = NSMenuItem(title: "Frog Style", action: nil, keyEquivalent: "")
-        styleRoot.submenu = styleMenu
-        m.addItem(styleRoot)
 
         let zoneMenu = NSMenu()
         for (label, val) in [("Close (100 px)", CGFloat(100)), ("Nearby (150 px)", CGFloat(150)), ("Wide (240 px)", CGFloat(240))] {
@@ -2004,20 +1805,6 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func setStyle3D() {
-        use3DMode = true
-        frogView.use3DMode = true
-        savePrefs()
-        refreshMenus()
-    }
-
-    @objc private func setStyle2D() {
-        use3DMode = false
-        frogView.use3DMode = false
-        savePrefs()
-        refreshMenus()
-    }
-
     @objc private func quitApp() {
         NSApp.terminate(nil)
     }
@@ -2050,12 +1837,7 @@ final class FrogBuddyApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         frogView = FrogView(frame: NSRect(origin: .zero, size: frame.size))
         frogView.frogWidth = frogSize
         frogView.frogHeight = frogSize * spriteAspect
-        frogView.use3DMode = use3DMode
         frogView.selectedAccessory = selectedAccessory
-        if let imgURL = Bundle.main.url(forResource: "frog", withExtension: "png"),
-           let img = NSImage(contentsOf: imgURL) {
-            frogView.setFrogImage(img)
-        }
 
         frogView.contextMenuProvider = { [weak self] in
             self?.buildMenu() ?? NSMenu()
