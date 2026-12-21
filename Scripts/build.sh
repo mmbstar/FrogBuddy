@@ -18,7 +18,6 @@ if [[ "$BUNDLE_ID" != "com.frogbuddy.app" ]]; then
 fi
 
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/"
-cp "$ROOT_DIR/Resources/frog.png" "$APP_BUNDLE/Contents/Resources/"
 cp -R "$ROOT_DIR/Resources/frog_parts" "$APP_BUNDLE/Contents/Resources/frog_parts"
 
 swiftc -O -warnings-as-errors \
