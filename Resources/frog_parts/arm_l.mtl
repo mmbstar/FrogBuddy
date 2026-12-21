@@ -1,0 +1,14 @@
+# Frog Part arm_l
+
+newmtl FrogLimb_arm_l
+Ka 0 0 0
+Kd 1 1 1
+Ks 0.12 0.12 0.12
+Ns 45
+map_Kd arm_l_albedo.png
+
+newmtl FrogWhiteOutlineMat
+Ka 1 1 1
+Kd 1 1 1
+Ks 0 0 0
+Ns 10
