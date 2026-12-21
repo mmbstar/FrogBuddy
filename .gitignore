@@ -1,0 +1,24 @@
+# Build outputs & packaged artifacts
+build/
+dist/
+*.app/
+*.dmg
+*.zip
+
+# Local signing certificates & keychains (NEVER commit private keys!)
+certs/
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+*.keychain
+*.keychain-db
+
+# macOS & IDE clutter
+.DS_Store
+*.swp
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
